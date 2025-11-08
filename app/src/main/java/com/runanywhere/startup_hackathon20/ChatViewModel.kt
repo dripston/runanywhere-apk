@@ -92,14 +92,33 @@ class ChatViewModel : ViewModel() {
             return
         }
 
-        // Add user message
-        _messages.value += ChatMessage(text, isUser = true)
+        // Check if this is a SOAP note generation request
+        val isSoapRequest = text.contains("You are a medical professional assistant") ||
+                text.contains("generate a SOAP note") ||
+                text.contains("Doctor-Patient Conversation:")
+
+        var userMessageText = text
+
+        if (isSoapRequest) {
+            // Extract just the conversation part for display
+            val conversationMarker = "Doctor-Patient Conversation:\n"
+            val conversationIndex = text.indexOf(conversationMarker)
+            if (conversationIndex != -1) {
+                userMessageText = "🎙️ Medical Conversation Recorded:\n" +
+                        text.substring(conversationIndex + conversationMarker.length)
+            }
+        }
+
+        // Add user message (show the conversation, not the full prompt)
+        _messages.value += ChatMessage(userMessageText, isUser = true)
 
         viewModelScope.launch {
             _isLoading.value = true
+            _statusMessage.value =
+                if (isSoapRequest) "Generating SOAP note..." else "Generating response..."
 
             try {
-                // Generate response with streaming
+                // Generate response with streaming, using the full prompt (text)
                 var assistantResponse = ""
                 RunAnywhere.generateStream(text).collect { token ->
                     assistantResponse += token
@@ -110,12 +129,24 @@ class ChatViewModel : ViewModel() {
                         currentMessages[currentMessages.lastIndex] =
                             ChatMessage(assistantResponse, isUser = false)
                     } else {
-                        currentMessages.add(ChatMessage(assistantResponse, isUser = false))
+                        // Add prefix for SOAP notes
+                        val responsePrefix = if (isSoapRequest) "📋 Generated SOAP Note:\n\n" else ""
+                        currentMessages.add(
+                            ChatMessage(
+                                responsePrefix + assistantResponse,
+                                isUser = false
+                            )
+                        )
                     }
                     _messages.value = currentMessages
                 }
+
+                _statusMessage.value =
+                    if (isSoapRequest) "SOAP note generated successfully!" else "Response complete"
+
             } catch (e: Exception) {
                 _messages.value += ChatMessage("Error: ${e.message}", isUser = false)
+                _statusMessage.value = "Error generating response"
             }
 
             _isLoading.value = false
@@ -124,5 +155,9 @@ class ChatViewModel : ViewModel() {
 
     fun refreshModels() {
         loadAvailableModels()
+    }
+
+    fun updateStatusMessage(message: String) {
+        _statusMessage.value = message
     }
 }
