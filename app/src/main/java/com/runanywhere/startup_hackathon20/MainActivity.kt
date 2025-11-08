@@ -64,6 +64,7 @@ fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
     val downloadProgress by viewModel.downloadProgress.collectAsState()
     val currentModelId by viewModel.currentModelId.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
+    val transcribedText by viewModel.transcribedText.collectAsState()
 
     var showModelSelector by remember { mutableStateOf(false) }
     var messageText by remember { mutableStateOf("") }
@@ -72,23 +73,10 @@ fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
 
     // Custom Audio Recorder
     val audioRecorder = remember {
-        AudioRecorder(context, { transcription -> 
-            val soapPrompt = """
-                Convert this conversation into a SOAP note format. Do NOT add any information that is not explicitly mentioned in the conversation. If a section has no information, write "Not mentioned" or "No information provided".
-                
-                Conversation: $transcription
-                
-                SOAP Note:
-                
-                SUBJECTIVE:
-                
-                OBJECTIVE:
-                
-                ASSESSMENT:
-                
-                PLAN:
-            """.trimIndent()
-            viewModel.sendMessage(soapPrompt)
+        AudioRecorder(context, { transcription ->
+            // Store transcription for user review instead of immediately generating SOAP
+            viewModel.updateTranscribedText(transcription)
+            viewModel.updateStatusMessage("✅ Audio transcribed! Review text and tap 'Generate SOAP Note'")
         }, { status -> 
             viewModel.updateStatusMessage(status)
         })
@@ -242,12 +230,25 @@ fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
 
             // Text Input Field
             TextField(
-                value = messageText,
-                onValueChange = { messageText = it },
+                value = if (transcribedText.isNotEmpty()) transcribedText else messageText,
+                onValueChange = {
+                    if (transcribedText.isNotEmpty()) {
+                        viewModel.updateTranscribedText(it)
+                    } else {
+                        messageText = it
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                label = { Text("Enter doctor-patient conversation or use microphone for longer recordings") },
+                label = {
+                    Text(
+                        if (transcribedText.isNotEmpty())
+                            "Review and edit transcribed text"
+                        else
+                            "Enter doctor-patient conversation or use microphone for longer recordings"
+                    )
+                },
                 minLines = 3
             )
 
@@ -255,22 +256,18 @@ fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
             Button(
                 onClick = {
                     val soapPrompt = """
-                        Convert this conversation into a SOAP note format. Do NOT add any information that is not explicitly mentioned in the conversation. If a section has no information, write "Not mentioned" or "No information provided".
-                        
-                        Conversation: $messageText
-                        
-                        SOAP Note:
-                        
-                        SUBJECTIVE:
-                        
-                        OBJECTIVE:
-                        
-                        ASSESSMENT:
-                        
-                        PLAN:
+                        Extract medical info from: ${if (transcribedText.isNotEmpty()) transcribedText else messageText}
+
+                        Name:
+                        Age:
+                        Gender:
+                        Symptoms:
+                        Diagnosis:
+                        Plan:
                     """.trimIndent()
                     viewModel.sendMessage(soapPrompt)
                     messageText = ""
+                    viewModel.updateTranscribedText("")
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -278,6 +275,7 @@ fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
             ) {
                 Text("Generate SOAP Note")
             }
+
         }
     }
 }
@@ -552,7 +550,7 @@ class AudioRecorder(
                     if (fullTranscription.isNotEmpty()) {
                         Log.d("AudioRecorder", "Sending final transcription: ${fullTranscription.length} characters")
                         onTranscription(fullTranscription.toString())
-                        onStatusUpdate("✅ Recording processed and SOAP note generated!")
+                        onStatusUpdate("✅ Recording processed and transcribed!")
                     } else {
                         Log.w("AudioRecorder", "No transcription available")
                         onStatusUpdate("❌ No audio was transcribed")

@@ -8,6 +8,7 @@ import com.runanywhere.sdk.models.ModelInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import android.util.Log
 
 // Simple Message Data Class
 data class ChatMessage(
@@ -35,6 +36,9 @@ class ChatViewModel : ViewModel() {
 
     private val _statusMessage = MutableStateFlow<String>("Initializing...")
     val statusMessage: StateFlow<String> = _statusMessage
+
+    private val _transcribedText = MutableStateFlow<String>("")
+    val transcribedText: StateFlow<String> = _transcribedText
 
     init {
         loadAvailableModels()
@@ -93,19 +97,24 @@ class ChatViewModel : ViewModel() {
         }
 
         // Check if this is a SOAP note generation request
-        val isSoapRequest = text.contains("You are a medical professional assistant") ||
-                text.contains("generate a SOAP note") ||
+        val isSoapRequest = text.contains("medical documentation specialist") ||
+                text.contains("Generate SOAP Note") ||
+                text.contains("SUBJECTIVE:") ||
                 text.contains("Doctor-Patient Conversation:")
 
         var userMessageText = text
 
         if (isSoapRequest) {
             // Extract just the conversation part for display
-            val conversationMarker = "Doctor-Patient Conversation:\n"
+            val conversationMarker = "**Conversation:**\n"
             val conversationIndex = text.indexOf(conversationMarker)
             if (conversationIndex != -1) {
-                userMessageText = "🎙️ Medical Conversation Recorded:\n" +
-                        text.substring(conversationIndex + conversationMarker.length)
+                val conversation = text.substring(conversationIndex + conversationMarker.length)
+                    .substringBefore("**Generate SOAP Note:**").trim()
+                userMessageText = "🩺 Medical Conversation to be documented:\n\n$conversation"
+            } else {
+                // Fallback for other formats
+                userMessageText = "🩺 Medical Documentation Request"
             }
         }
 
@@ -118,10 +127,24 @@ class ChatViewModel : ViewModel() {
                 if (isSoapRequest) "Generating SOAP note..." else "Generating response..."
 
             try {
+                Log.d("ChatViewModel", "Starting generation with model: ${_currentModelId.value}")
+                Log.d("ChatViewModel", "Full prompt: $text")
+
                 // Generate response with streaming, using the full prompt (text)
                 var assistantResponse = ""
+                var tokenCount = 0
                 RunAnywhere.generateStream(text).collect { token ->
+                    tokenCount++
                     assistantResponse += token
+
+                    // Log each token for debugging
+                    Log.d("ChatViewModel", "Token $tokenCount: '$token'")
+                    if (tokenCount % 10 == 0) {
+                        Log.d(
+                            "ChatViewModel",
+                            "Response so far ($tokenCount tokens): '$assistantResponse'"
+                        )
+                    }
 
                     // Update assistant message in real-time
                     val currentMessages = _messages.value.toMutableList()
@@ -130,7 +153,7 @@ class ChatViewModel : ViewModel() {
                             ChatMessage(assistantResponse, isUser = false)
                     } else {
                         // Add prefix for SOAP notes
-                        val responsePrefix = if (isSoapRequest) "📋 Generated SOAP Note:\n\n" else ""
+                        val responsePrefix = if (isSoapRequest) "📋 Clinical SOAP Note:\n\n" else ""
                         currentMessages.add(
                             ChatMessage(
                                 responsePrefix + assistantResponse,
@@ -141,10 +164,15 @@ class ChatViewModel : ViewModel() {
                     _messages.value = currentMessages
                 }
 
+                Log.d(
+                    "ChatViewModel",
+                    "Generation complete. Total tokens: $tokenCount, Final response: '$assistantResponse'"
+                )
                 _statusMessage.value =
                     if (isSoapRequest) "SOAP note generated successfully!" else "Response complete"
 
             } catch (e: Exception) {
+                Log.e("ChatViewModel", "Error during generation: ${e.message}", e)
                 _messages.value += ChatMessage("Error: ${e.message}", isUser = false)
                 _statusMessage.value = "Error generating response"
             }
@@ -159,5 +187,32 @@ class ChatViewModel : ViewModel() {
 
     fun updateStatusMessage(message: String) {
         _statusMessage.value = message
+    }
+
+    fun updateTranscribedText(text: String) {
+        _transcribedText.value = text
+    }
+
+    fun generateSoapFromTranscription() {
+        val text = _transcribedText.value
+        if (text.isNotBlank()) {
+            val soapPrompt = """
+                Convert this conversation into a SOAP note format. Do NOT add any information that is not explicitly mentioned in the conversation. If a section has no information, write "Not mentioned" or "No information provided".
+                
+                Conversation: $text
+                
+                SOAP Note:
+                
+                SUBJECTIVE:
+                
+                OBJECTIVE:
+                
+                ASSESSMENT:
+                
+                PLAN:
+            """.trimIndent()
+            sendMessage(soapPrompt)
+            _transcribedText.value = "" // Clear after generating
+        }
     }
 }
