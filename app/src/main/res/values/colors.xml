@@ -7,4 +7,12 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- Medical Theme Colors -->
+    <color name="medical_primary">#10B981</color>
+    <color name="medical_background">#121212</color>
+    <color name="medical_text_primary">#E2E8F0</color>
+    <color name="medical_text_secondary">#A2A2A2</color>
+    <color name="medical_surface">#171717</color>
+    <color name="medical_card">#242424</color>
 </resources>

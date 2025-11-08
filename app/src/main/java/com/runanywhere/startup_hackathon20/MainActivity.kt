@@ -17,13 +17,17 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -38,9 +42,11 @@ import kotlinx.coroutines.launch
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.IOException
 import com.google.gson.JsonParser
+import com.google.gson.Gson
 import android.util.Log
 
 class MainActivity : ComponentActivity() {
@@ -52,6 +58,101 @@ class MainActivity : ComponentActivity() {
                 ChatScreen()
             }
         }
+    }
+}
+
+/**
+ * Sambanova API - extract medical keywords from a given doctor-patient transcript
+ */
+suspend fun extractMedicalKeywordsFromSambanova(text: String): Map<String, Any> {
+    val sambanovaUrl = "https://api.sambanova.ai/v1/chat/completions"
+    val sambanovaApiKey = "86a9147d-7f25-4f8a-ac08-adb6a7d2889a"
+
+    val prompt = "Extract key medical info as JSON. Return only valid JSON:\n\n{\n  \"name\": \"\",\n  \"age\": \"\",\n  \"complaint\": \"\",\n  \"symptoms\": \"\",\n  \"medications\": \"\",\n  \"findings\": \"\",\n  \"plan\": \"\"\n}\n\nConversation: $text"
+
+    Log.d("Sambanova", "🔍 Starting keyword extraction...")
+    Log.d("Sambanova", "📝 Input text: ${text.take(200)}...")
+    Log.d("Sambanova", "🎯 Using model: Llama-4-Maverick-17B-128E-Instruct")
+
+    val payload = Gson().toJson(
+        mapOf(
+            "model" to "Llama-4-Maverick-17B-128E-Instruct",
+            "messages" to listOf(
+                mapOf(
+                    "role" to "system",
+                    "content" to "You are a highly accurate medical keyword extraction assistant."
+                ),
+                mapOf(
+                    "role" to "user",
+                    "content" to prompt
+                )
+            ),
+            "max_tokens" to 256,
+            "temperature" to 0.0,
+            "top_p" to 1
+        )
+    )
+
+    Log.d("Sambanova", "📤 Payload: ${payload.take(500)}...")
+
+    val client = OkHttpClient.Builder()
+        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
+
+    val request = Request.Builder()
+        .url(sambanovaUrl)
+        .addHeader("Content-Type", "application/json")
+        .addHeader("Authorization", "Bearer $sambanovaApiKey")
+        .post(payload.toRequestBody("application/json".toMediaType()))
+        .build()
+
+    return try {
+        Log.d("Sambanova", "🌐 Making API request...")
+        client.newCall(request).execute().use { response ->
+            Log.d("Sambanova", "📥 Response code: ${response.code}")
+            Log.d("Sambanova", "📥 Response message: ${response.message}")
+
+            if (!response.isSuccessful) {
+                val errorBody = response.body?.string() ?: "No error body"
+                Log.e(
+                    "Sambanova",
+                    "❌ Failed keyword extraction: ${response.code} ${response.message}"
+                )
+                Log.e("Sambanova", "❌ Error body: $errorBody")
+                return emptyMap()
+            }
+
+            val body = response.body?.string() ?: ""
+            Log.d("Sambanova", "📄 Response body: $body")
+
+            val json = JsonParser.parseString(body).asJsonObject
+            val choices = json.getAsJsonArray("choices")
+            if (choices.size() == 0) {
+                Log.w("Sambanova", "⚠️ No choices in response")
+                return emptyMap()
+            }
+
+            val content = choices[0].asJsonObject.getAsJsonObject("message").get("content").asString
+            Log.d("Sambanova", "✅ Extracted content: $content")
+
+            val cleanedContent = content.replace("```json", "").replace("```", "").trim()
+            Log.d("Sambanova", "🧹 Cleaned content: $cleanedContent")
+
+            try {
+                Gson().fromJson(cleanedContent, Map::class.java) as Map<String, Any>
+            } catch (e: Exception) {
+                Log.e("Sambanova", "❌ JSON parsing failed, trying manual parsing: ${e.message}")
+                mapOf(
+                    "patient_name" to "Unknown",
+                    "chief_complaint" to "Medical consultation",
+                    "extracted_text" to cleanedContent
+                )
+            }
+        }
+    } catch (e: Exception) {
+        Log.e("Sambanova", "💥 Error extracting keywords: ${e.message}", e)
+        emptyMap()
     }
 }
 
@@ -96,6 +197,9 @@ fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
             TopAppBar(
                 title = { Text("AI Medical SOAP Note Generator") },
                 actions = {
+                    TextButton(onClick = { viewModel.clearChatHistory() }) {
+                        Text("Clear")
+                    }
                     TextButton(onClick = { showModelSelector = !showModelSelector }) {
                         Text("Models")
                     }
@@ -144,6 +248,9 @@ fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
                 .fillMaxSize()
                 .padding(padding)
         ) {
+
+            // Add coroutine context for using suspend fun in Composable scope
+            val composableScope = rememberCoroutineScope()
             // Status bar
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -153,25 +260,28 @@ fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
                     statusMessage.contains("✅") -> MaterialTheme.colorScheme.primaryContainer
                     else -> MaterialTheme.colorScheme.secondaryContainer
                 },
-                tonalElevation = 2.dp
+                tonalElevation = 4.dp,
+                shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     if (isRecording) {
                         Text(
                             text = "🔴 Recording medical conversation... Tap stop when finished",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.error
                         )
                         LinearProgressIndicator(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 8.dp),
-                            color = MaterialTheme.colorScheme.error
+                                .padding(top = 12.dp)
+                                .clip(RoundedCornerShape(8.dp)),
+                            color = MaterialTheme.colorScheme.error,
+                            trackColor = MaterialTheme.colorScheme.errorContainer
                         )
                     } else {
                         Text(
                             text = statusMessage,
-                            style = MaterialTheme.typography.bodyMedium
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
                         )
 
                         // Show progress for API processing
@@ -179,7 +289,8 @@ fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
                             LinearProgressIndicator(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 8.dp),
+                                    .padding(top = 12.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
                                 color = MaterialTheme.colorScheme.tertiary
                             )
                         }
@@ -190,7 +301,9 @@ fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
                             progress = { progress },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 8.dp)
+                                .padding(top = 12.dp)
+                                .clip(RoundedCornerShape(8.dp)),
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -229,79 +342,115 @@ fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
             }
 
             // Text Input Field
-            TextField(
-                value = if (transcribedText.isNotEmpty()) transcribedText else messageText,
-                onValueChange = {
-                    if (transcribedText.isNotEmpty()) {
-                        viewModel.updateTranscribedText(it)
-                    } else {
-                        messageText = it
-                    }
-                },
+            Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                label = {
-                    Text(
-                        if (transcribedText.isNotEmpty())
-                            "Review and edit transcribed text"
-                        else
-                            "Enter doctor-patient conversation or use microphone for longer recordings"
-                    )
-                },
-                minLines = 3
-            )
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                TextField(
+                    value = if (transcribedText.isNotEmpty()) transcribedText else messageText,
+                    onValueChange = {
+                        if (transcribedText.isNotEmpty()) {
+                            viewModel.updateTranscribedText(it)
+                        } else {
+                            messageText = it
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = {
+                        Text(
+                            if (transcribedText.isNotEmpty())
+                                "Review and edit transcribed text"
+                            else
+                                "Enter doctor-patient conversation or use microphone for longer recordings",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    },
+                    minLines = 3,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedIndicatorColor = MaterialTheme.colorScheme.primary,
+                        unfocusedIndicatorColor = MaterialTheme.colorScheme.outline
+                    ),
+                    shape = RoundedCornerShape(16.dp)
+                )
+            }
 
             // Send Button
             Button(
                 onClick = {
-                    val soapPrompt = """
-                        Extract medical info from: ${if (transcribedText.isNotEmpty()) transcribedText else messageText}
+                    val inputText = if (transcribedText.isNotEmpty()) transcribedText else messageText
 
-                        Name:
-                        Age:
-                        Gender:
-                        Symptoms:
-                        Diagnosis:
-                        Plan:
-                    """.trimIndent()
-                    viewModel.sendMessage(soapPrompt)
+                    viewModel.generateSOAPWithKeywords(inputText)
+
                     messageText = ""
                     viewModel.updateTranscribedText("")
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .height(56.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                shape = RoundedCornerShape(16.dp),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
             ) {
-                Text("Generate SOAP Note")
+                Text(
+                    "Generate SOAP Note",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
             }
-
         }
     }
 }
 
 @Composable
 fun MessageBubble(message: ChatMessage) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (message.isUser)
-                MaterialTheme.colorScheme.primaryContainer
-            else
-                MaterialTheme.colorScheme.secondaryContainer
-        )
+    val alignment = if (message.isUser) Alignment.CenterEnd else Alignment.CenterStart
+    val bubbleColor =
+        if (message.isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        contentAlignment = alignment
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = if (message.isUser) "You" else "AI",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = message.text,
-                style = MaterialTheme.typography.bodyMedium
-            )
+        Card(
+            modifier = Modifier
+                .widthIn(max = 500.dp)
+                .clip(RoundedCornerShape(16.dp)),
+            colors = CardDefaults.cardColors(containerColor = bubbleColor),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .widthIn(max = 500.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (message.isUser) "Doctor" else "AI",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = message.text,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Normal),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(bottom = 2.dp)
+                )
+            }
         }
     }
 }
@@ -315,36 +464,41 @@ fun ModelSelector(
     onRefresh: () -> Unit
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 4.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp
+        tonalElevation = 4.dp,
+        shape = RoundedCornerShape(20.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(18.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Available Models",
-                    style = MaterialTheme.typography.titleMedium
+                    text = "Model selection",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
                 TextButton(onClick = onRefresh) {
-                    Text("Refresh")
+                    Text("Refresh", style = MaterialTheme.typography.labelLarge)
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             if (models.isEmpty()) {
                 Text(
                     text = "No models available. Initializing...",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Light),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.heightIn(max = 300.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(models) { model ->
                         ModelItem(
@@ -368,47 +522,57 @@ fun ModelItem(
     onLoad: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp)),
         colors = CardDefaults.cardColors(
             containerColor = if (isLoaded)
                 MaterialTheme.colorScheme.tertiaryContainer
             else
                 MaterialTheme.colorScheme.surfaceVariant
-        )
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             Text(
                 text = model.name,
-                style = MaterialTheme.typography.titleSmall
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
             )
+
+            Spacer(modifier = Modifier.height(6.dp))
 
             if (isLoaded) {
                 Text(
                     text = "✓ Currently Loaded",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Light),
                     color = MaterialTheme.colorScheme.primary
                 )
             } else {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
+                        .fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
                         onClick = onDownload,
                         modifier = Modifier.weight(1f),
-                        enabled = !model.isDownloaded
+                        enabled = !model.isDownloaded,
+                        shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text(if (model.isDownloaded) "Downloaded" else "Download")
+                        Text(
+                            text = if (model.isDownloaded) "Downloaded" else "Download",
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
 
                     Button(
                         onClick = onLoad,
                         modifier = Modifier.weight(1f),
-                        enabled = model.isDownloaded
+                        enabled = model.isDownloaded,
+                        shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Load")
+                        Text("Load", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -421,6 +585,130 @@ fun ModelItem(
 fun DefaultPreview() {
     Startup_hackathon20Theme {
         ChatScreen()
+    }
+}
+
+/**
+ * ChatViewModel extension: multistep function to first get medical keywords, then send to RunAnywhere model.
+ * This should be called instead of sendMessage(prompt) directly.
+ */
+fun ChatViewModel.generateSOAPWithKeywords(inputText: String) {
+    val vm = this // for use in coroutines
+    val supabaseService = SupabaseService.getInstance()
+
+    Log.d("GenerateSOAP", "🚀 Starting SOAP generation with input: ${inputText.take(100)}...")
+
+    // Check if this is a question or regular medical conversation
+    val isQuestion = inputText.trim().endsWith("?") || 
+                     inputText.lowercase().startsWith("what") ||
+                     inputText.lowercase().startsWith("how") ||
+                     inputText.lowercase().startsWith("why") ||
+                     inputText.lowercase().startsWith("when") ||
+                     inputText.lowercase().startsWith("where") ||
+                     inputText.lowercase().contains("tell me") ||
+                     inputText.lowercase().contains("explain")
+
+    if (isQuestion) {
+        Log.d("GenerateSOAP", "🤔 Detected question - answering with context")
+        vm.updateStatusMessage("🤔 Answering your question...")
+
+        // Get recent chat history for context
+        val recentHistory = vm.messages.value.takeLast(6) // Last 6 messages for context
+        val contextText = if (recentHistory.isNotEmpty()) {
+            "Previous conversation:\n" + recentHistory.joinToString("\n") {
+                if (it.isUser) "User: ${it.text}" else "AI: ${it.text}"
+            } + "\n\nCurrent question: $inputText"
+        } else {
+            "Question: $inputText"
+        }
+
+        vm.sendMessage("Answer this medical question with context: $contextText")
+        return
+    }
+
+    // Original SOAP generation flow for medical conversations
+    vm.updateStatusMessage("🧑‍🔬 Extracting keywords from Sambanova API...")
+    vm.updateLoadingState(true)
+
+    // Compose-level coroutine launch for suspend fun
+    kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        try {
+            Log.d("GenerateSOAP", "📞 Calling Sambanova API for keyword extraction...")
+            val keywords = extractMedicalKeywordsFromSambanova(inputText)
+            Log.d("GenerateSOAP", "📝 Received keywords: $keywords")
+
+            if (keywords.isEmpty()) {
+                Log.w("GenerateSOAP", "⚠️ No keywords received, using fallback")
+                vm.updateStatusMessage("❌ No keywords found. Using original text.")
+                
+                val fallbackPrompt = """
+                    Create detailed medical summary for: $inputText
+
+                    Format each section clearly:
+
+                    PATIENT NAME: 
+                    AGE:
+                    CHIEF COMPLAINT:
+                    PRESENT ILLNESS:
+                    PHYSICAL FINDINGS:
+                    CLINICAL ASSESSMENT: (write 2 detailed lines with clinical reasoning and possible diagnosis)
+                    TREATMENT PLAN:
+                    MEDICATIONS PRESCRIBED:
+                    FOLLOW-UP INSTRUCTIONS:
+                    """.trimIndent()
+                
+                vm.sendMessage(fallbackPrompt)
+                return@launch
+            }
+
+            vm.updateStatusMessage("✅ Keywords extracted! Generating SOAP note...")
+
+            val soapPrompt = "SOAP note from: $keywords\n\nFormat (no asterisks):\nNAME:\nAGE:\nCOMPLAINT:\nFINDINGS:\nPLAN:"
+            Log.d("GenerateSOAP", "📤 Sending keywords-based prompt to RunAnywhere...")
+            
+            // Send message and get the response, then save to Supabase
+            vm.sendMessageWithCallback(soapPrompt) { generatedSOAP ->
+                // Save to Supabase after SOAP note is generated
+                val keywordsString = keywords.toString()
+                supabaseService.saveSOAPNote(
+                    patientInfo = inputText.take(200), // First 200 chars as patient info summary
+                    soapContent = generatedSOAP,
+                    keywordsUsed = keywordsString,
+                    onSuccess = {
+                        Log.d("GenerateSOAP", "✅ SOAP note saved to Supabase successfully")
+                        vm.updateStatusMessage("✅ SOAP note generated and saved!")
+                    },
+                    onError = { error ->
+                        Log.e("GenerateSOAP", "❌ Failed to save SOAP to Supabase: $error")
+                        vm.updateStatusMessage("⚠️ SOAP note generated but save failed")
+                    }
+                )
+            }
+            
+        } catch (e: Exception) {
+            Log.e("GenerateSOAP", "💥 Error in SOAP generation: ${e.message}", e)
+            vm.updateStatusMessage("❌ Error extracting keywords: ${e.message}")
+            // Fallback: use original text
+            vm.sendMessage(
+                """
+                Create detailed medical summary for: $inputText
+
+                Format each section clearly:
+
+                PATIENT NAME: 
+                AGE:
+                CHIEF COMPLAINT:
+                PRESENT ILLNESS:
+                PHYSICAL FINDINGS:
+                CLINICAL ASSESSMENT: (write 2 detailed lines with clinical reasoning and possible diagnosis)
+                TREATMENT PLAN:
+                MEDICATIONS PRESCRIBED:
+                FOLLOW-UP INSTRUCTIONS:
+                """.trimIndent()
+            )
+        } finally {
+            vm.updateLoadingState(false)
+        }
     }
 }
 

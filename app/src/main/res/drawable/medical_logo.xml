@@ -1,0 +1,113 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+
+    <!-- Medical Cross - Main Structure -->
+    <!-- Vertical bar -->
+    <path
+        android:fillColor="#2E3B82"
+        android:strokeColor="#2E3B82"
+        android:strokeWidth="3"
+        android:pathData="M50,10 L70,10 L70,110 L50,110 Z" />
+
+    <!-- Horizontal bar -->
+    <path
+        android:fillColor="#2E3B82"
+        android:strokeColor="#2E3B82"
+        android:strokeWidth="3"
+        android:pathData="M10,50 L110,50 L110,70 L10,70 Z" />
+
+    <!-- Circuit Board Connections - Top -->
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2"
+        android:fillColor="#00000000"
+        android:pathData="M30,25 L20,15 M35,25 L25,15 M40,25 L30,15" />
+
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2"
+        android:fillColor="#00000000"
+        android:pathData="M80,25 L90,15 M85,25 L95,15 M90,25 L100,15" />
+
+    <!-- Circuit nodes - Top -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M18,13 A2,2 0 1,1 18,17 A2,2 0 1,1 18,13 Z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M28,13 A2,2 0 1,1 28,17 A2,2 0 1,1 28,13 Z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M92,13 A2,2 0 1,1 92,17 A2,2 0 1,1 92,13 Z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M102,13 A2,2 0 1,1 102,17 A2,2 0 1,1 102,13 Z" />
+
+    <!-- Left side connections -->
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2"
+        android:fillColor="#00000000"
+        android:pathData="M25,35 L15,25 M25,40 L15,30 M25,45 L15,35" />
+
+    <!-- Circuit nodes - Left -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M13,23 A2,2 0 1,1 13,27 A2,2 0 1,1 13,23 Z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M13,33 A2,2 0 1,1 13,37 A2,2 0 1,1 13,33 Z" />
+
+    <!-- Right side connections -->
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2"
+        android:fillColor="#00000000"
+        android:pathData="M95,35 L105,25 M95,40 L105,30 M95,45 L105,35" />
+
+    <!-- Heartbeat line through center -->
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2.5"
+        android:fillColor="#00000000"
+        android:pathData="M25,60 L35,60 L40,45 L45,75 L50,50 L55,70 L60,60 L95,60" />
+
+    <!-- Circuit nodes - Right -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M103,23 A2,2 0 1,1 103,27 A2,2 0 1,1 103,23 Z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M103,33 A2,2 0 1,1 103,37 A2,2 0 1,1 103,33 Z" />
+
+    <!-- Bottom connections -->
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2"
+        android:fillColor="#00000000"
+        android:pathData="M30,95 L20,105 M35,95 L25,105 M40,95 L30,105" />
+
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2"
+        android:fillColor="#00000000"
+        android:pathData="M80,95 L90,105 M85,95 L95,105 M90,95 L100,105" />
+
+    <!-- Circuit nodes - Bottom -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M18,103 A2,2 0 1,1 18,107 A2,2 0 1,1 18,103 Z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M28,103 A2,2 0 1,1 28,107 A2,2 0 1,1 28,103 Z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M92,103 A2,2 0 1,1 92,107 A2,2 0 1,1 92,103 Z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M102,103 A2,2 0 1,1 102,107 A2,2 0 1,1 102,103 Z" />
+
+</vector>

@@ -13,10 +13,11 @@ import android.util.Log
 // Simple Message Data Class
 data class ChatMessage(
     val text: String,
-    val isUser: Boolean
+    val isUser: Boolean,
+    val timestamp: Long = System.currentTimeMillis()
 )
 
-// ViewModel
+// ViewModel with in-memory chat history
 class ChatViewModel : ViewModel() {
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
@@ -97,32 +98,37 @@ class ChatViewModel : ViewModel() {
         }
 
         // Check if this is a SOAP note generation request
-        val isSoapRequest = text.contains("medical documentation specialist") ||
-                text.contains("Generate SOAP Note") ||
-                text.contains("SUBJECTIVE:") ||
-                text.contains("Doctor-Patient Conversation:")
+        val isSoapRequest = text.contains("Create detailed medical summary for") ||
+                text.contains("detailed medical summary for") ||
+                text.contains("CLINICAL ASSESSMENT:") ||
+                text.contains("SOAP note from:")
 
         var userMessageText = text
 
         if (isSoapRequest) {
             // Extract just the conversation part for display
-            val conversationMarker = "**Conversation:**\n"
-            val conversationIndex = text.indexOf(conversationMarker)
-            if (conversationIndex != -1) {
-                val conversation = text.substring(conversationIndex + conversationMarker.length)
-                    .substringBefore("**Generate SOAP Note:**").trim()
-                userMessageText = "🩺 Medical Conversation to be documented:\n\n$conversation"
+            val conversationStart = text.indexOf("Create detailed medical summary for: ") + 37
+            val conversationEnd = text.indexOf("\n\nFormat each section clearly:")
+            if (conversationStart > 36 && conversationEnd > conversationStart) {
+                val conversation = text.substring(conversationStart, conversationEnd).trim()
+                userMessageText = "🩺 Patient Case:\n\n$conversation"
+            } else if (text.contains("SOAP note from:")) {
+                userMessageText = "🩺 Generating SOAP Note..."
             } else {
-                // Fallback for other formats
-                userMessageText = "🩺 Medical Documentation Request"
+                userMessageText = "🩺 Medical Summary Request"
             }
         }
 
         // Add user message (show the conversation, not the full prompt)
-        _messages.value += ChatMessage(userMessageText, isUser = true)
+        val newMessage = ChatMessage(
+            text = userMessageText,
+            isUser = true,
+            timestamp = System.currentTimeMillis()
+        )
+        _messages.value = _messages.value + listOf(newMessage)
 
         viewModelScope.launch {
-            _isLoading.value = true
+            updateLoadingState(true)
             _statusMessage.value =
                 if (isSoapRequest) "Generating SOAP note..." else "Generating response..."
 
@@ -133,6 +139,14 @@ class ChatViewModel : ViewModel() {
                 // Generate response with streaming, using the full prompt (text)
                 var assistantResponse = ""
                 var tokenCount = 0
+
+                val assistantMessage = ChatMessage(
+                    text = "",
+                    isUser = false,
+                    timestamp = System.currentTimeMillis()
+                )
+                _messages.value = _messages.value + listOf(assistantMessage)
+
                 RunAnywhere.generateStream(text).collect { token ->
                     tokenCount++
                     assistantResponse += token
@@ -147,21 +161,16 @@ class ChatViewModel : ViewModel() {
                     }
 
                     // Update assistant message in real-time
-                    val currentMessages = _messages.value.toMutableList()
-                    if (currentMessages.lastOrNull()?.isUser == false) {
-                        currentMessages[currentMessages.lastIndex] =
-                            ChatMessage(assistantResponse, isUser = false)
-                    } else {
-                        // Add prefix for SOAP notes
-                        val responsePrefix = if (isSoapRequest) "📋 Clinical SOAP Note:\n\n" else ""
-                        currentMessages.add(
-                            ChatMessage(
-                                responsePrefix + assistantResponse,
-                                isUser = false
-                            )
+                    val newList = _messages.value.toMutableList()
+                    val index = newList.indexOf(assistantMessage)
+                    if (index != -1) {
+                        newList[index] = ChatMessage(
+                            text = assistantResponse,
+                            isUser = false,
+                            timestamp = System.currentTimeMillis()
                         )
+                        _messages.value = newList
                     }
-                    _messages.value = currentMessages
                 }
 
                 Log.d(
@@ -173,11 +182,94 @@ class ChatViewModel : ViewModel() {
 
             } catch (e: Exception) {
                 Log.e("ChatViewModel", "Error during generation: ${e.message}", e)
-                _messages.value += ChatMessage("Error: ${e.message}", isUser = false)
+                val errorResponse = ChatMessage(
+                    text = "Error: ${e.message}",
+                    isUser = false,
+                    timestamp = System.currentTimeMillis()
+                )
+                _messages.value = _messages.value + listOf(errorResponse)
                 _statusMessage.value = "Error generating response"
             }
 
-            _isLoading.value = false
+            updateLoadingState(false)
+        }
+    }
+
+    fun sendMessageWithCallback(text: String, onComplete: (String) -> Unit) {
+        if (_currentModelId.value == null) {
+            _statusMessage.value = "Please load a model first"
+            return
+        }
+
+        // Check if this is a SOAP note generation request
+        val isSoapRequest = text.contains("SOAP note from:")
+
+        var userMessageText = if (isSoapRequest) {
+            "🩺 Generating SOAP Note..."
+        } else {
+            text
+        }
+
+        // Add user message
+        val newMessage = ChatMessage(
+            text = userMessageText,
+            isUser = true,
+            timestamp = System.currentTimeMillis()
+        )
+        _messages.value = _messages.value + listOf(newMessage)
+
+        viewModelScope.launch {
+            updateLoadingState(true)
+            _statusMessage.value = "Generating SOAP note..."
+
+            try {
+                Log.d("ChatViewModel", "Starting generation with callback for SOAP note")
+
+                // Generate response with streaming
+                var assistantResponse = ""
+                var tokenCount = 0
+
+                val assistantMessage = ChatMessage(
+                    text = "",
+                    isUser = false,
+                    timestamp = System.currentTimeMillis()
+                )
+                _messages.value = _messages.value + listOf(assistantMessage)
+
+                RunAnywhere.generateStream(text).collect { token ->
+                    tokenCount++
+                    assistantResponse += token
+
+                    // Update assistant message in real-time
+                    val newList = _messages.value.toMutableList()
+                    val index = newList.indexOf(assistantMessage)
+                    if (index != -1) {
+                        newList[index] = ChatMessage(
+                            text = assistantResponse,
+                            isUser = false,
+                            timestamp = System.currentTimeMillis()
+                        )
+                        _messages.value = newList
+                    }
+                }
+
+                Log.d("ChatViewModel", "Generation complete, calling callback with SOAP note")
+
+                // Call the callback with the final response
+                onComplete(assistantResponse)
+
+            } catch (e: Exception) {
+                Log.e("ChatViewModel", "Error during generation: ${e.message}", e)
+                val errorResponse = ChatMessage(
+                    text = "Error: ${e.message}",
+                    isUser = false,
+                    timestamp = System.currentTimeMillis()
+                )
+                _messages.value = _messages.value + listOf(errorResponse)
+                _statusMessage.value = "Error generating response"
+            }
+
+            updateLoadingState(false)
         }
     }
 
@@ -191,6 +283,14 @@ class ChatViewModel : ViewModel() {
 
     fun updateTranscribedText(text: String) {
         _transcribedText.value = text
+    }
+
+    fun updateLoadingState(isLoading: Boolean) {
+        _isLoading.value = isLoading
+    }
+
+    fun clearChatHistory() {
+        _messages.value = emptyList()
     }
 
     fun generateSoapFromTranscription() {
