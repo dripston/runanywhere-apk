@@ -65,8 +65,8 @@ class MainActivity : ComponentActivity() {
  * Sambanova API - extract medical keywords from a given doctor-patient transcript
  */
 suspend fun extractMedicalKeywordsFromSambanova(text: String): Map<String, Any> {
-    val sambanovaUrl = "https://api.sambanova.ai/v1/chat/completions"
-    val sambanovaApiKey = "86a9147d-7f25-4f8a-ac08-adb6a7d2889a"
+    val sambanovaUrl = BuildConfig.SAMBANOVA_API_URL
+    val sambanovaApiKey = BuildConfig.SAMBANOVA_API_KEY
 
     val prompt = "Extract key medical info as JSON. Return only valid JSON:\n\n{\n  \"name\": \"\",\n  \"age\": \"\",\n  \"complaint\": \"\",\n  \"symptoms\": \"\",\n  \"medications\": \"\",\n  \"findings\": \"\",\n  \"plan\": \"\"\n}\n\nConversation: $text"
 
@@ -729,7 +729,7 @@ class AudioRecorder(
         .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
         .build()
 
-    private val apiKey = "sk_yvvgwbo7_M37IrctP50aUDvu5YAs4ZP2V"
+    private val apiKey = BuildConfig.SARVAM_API_KEY
 
     fun testApiConnection() {
         CoroutineScope(Dispatchers.IO).launch {
@@ -739,7 +739,7 @@ class AudioRecorder(
 
                 // Create a simple request to test the API endpoint
                 val request = Request.Builder()
-                    .url("https://api.sarvam.ai/speech-to-text-translate")
+                    .url(BuildConfig.SARVAM_API_URL)
                     .addHeader("api-subscription-key", apiKey)
                     .get() // Using GET to test connection without sending actual data
                     .build()
@@ -931,75 +931,45 @@ class AudioRecorder(
         }
     }
 
-    private suspend fun sendToSarvamAPI(audioFile: File) {
-        Log.d(
-            "AudioRecorder",
-            "Sending to Sarvam API: ${audioFile.name} (${audioFile.length()} bytes)"
-        )
-
-        try {
+    private suspend fun sendToSarvamAPI(file: File): String? {
+        return try {
+            Log.d(
+                "AudioRecorder",
+                "Making API request to Sarvam..."
+            )
+            
             val requestBody = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
-                .addFormDataPart(
-                    "file", 
-                    audioFile.name,
-                    audioFile.asRequestBody("audio/mp4".toMediaType())
-                )
+                .addFormDataPart("file", file.name, file.asRequestBody("audio/mp4".toMediaTypeOrNull()))
                 .addFormDataPart("model", "saaras:v2.5")
                 .build()
 
             val request = Request.Builder()
-                .url("https://api.sarvam.ai/speech-to-text-translate")
+                .url(BuildConfig.SARVAM_API_URL)
+                .addHeader("Content-Type", "multipart/form-data")
                 .addHeader("api-subscription-key", apiKey)
                 .post(requestBody)
                 .build()
 
             Log.d("AudioRecorder", "Making API request to Sarvam...")
 
-            client.newCall(request).execute().use { response ->
-                Log.d("AudioRecorder", "API Response: ${response.code} - ${response.message}")
-
-                if (response.isSuccessful) {
-                    val responseBody = response.body?.string()
-                    Log.d("AudioRecorder", "Response body: $responseBody")
-
-                    // Parse JSON response and extract transcript using Gson
-                    responseBody?.let { json ->
-                        try {
-                            val root = JsonParser.parseString(json).asJsonObject
-                            val transcript = root.get("transcript")?.asString
-                            if (transcript != null && transcript.isNotBlank()) {
-                                Log.d("AudioRecorder", "Transcript received: $transcript")
-                                fullTranscription.append(transcript).append(" ")
-                                onStatusUpdate(
-                                    "✅ Processed chunk ${chunkCounter}: ${
-                                        transcript.take(
-                                            50
-                                        )
-                                    }..."
-                                )
-                            } else {
-                                Log.w("AudioRecorder", "Transcript is null or empty in response")
-                                onStatusUpdate("❌ Empty transcript for chunk ${chunkCounter}")
-                            }
-                        } catch (e: Exception) {
-                            Log.e("AudioRecorder", "JSON Parse Error: ${e.message}", e)
-                            onStatusUpdate("❌ JSON Parse Error: ${e.message}")
-                        }
-                    }
-                } else {
-                    Log.e("AudioRecorder", "API Error: ${response.code} - ${response.message}")
-                    val errorBody = response.body?.string()
-                    Log.e("AudioRecorder", "Error body: $errorBody")
-                    onStatusUpdate("❌ API Error: ${response.code}")
-                }
+            val response = client.newCall(request).execute()
+            Log.d("AudioRecorder", "API Response: ${response.code} - ${response.message}")
+            
+            val responseBody = response.body?.string()
+            Log.d("AudioRecorder", "Response body: $responseBody")
+            
+            if (response.isSuccessful && responseBody != null) {
+                val gson = Gson()
+                val jsonResponse = gson.fromJson(responseBody, JsonObject::class.java)
+                jsonResponse.get("transcript")?.asString
+            } else {
+                Log.e("AudioRecorder", "API call failed: $responseBody")
+                null
             }
-        } catch (e: IOException) {
-            Log.e("AudioRecorder", "Network Error: ${e.message}", e)
-            onStatusUpdate("❌ Network Error: ${e.message}")
         } catch (e: Exception) {
-            Log.e("AudioRecorder", "Unexpected Error: ${e.message}", e)
-            onStatusUpdate("❌ Error: ${e.message}")
+            Log.e("AudioRecorder", "Error in API call", e)
+            null
         }
     }
 }

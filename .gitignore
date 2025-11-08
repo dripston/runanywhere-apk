@@ -106,3 +106,40 @@ Thumbs.db
 
 # Claude Code settings (if you want to keep local settings private)
 .claude/settings.local.json
+
+# SECURITY - Environment variables and API keys
+.env
+.env.local
+.env.*.local
+api_keys.properties
+secrets.properties
+
+# Signed APKs (don't commit signed builds)
+*-release.apk
+*-signed.apk
+
+# NDK
+obj/
+
+# React Native
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# Buck
+buck-out/
+\.buckd/
+*.keystore
+
+# Temporary files
+.tmp/
+tmp/
+
+# IDE files
+.vscode/
+*.sublime-project
+*.sublime-workspace
+
+# Backup files
+*.backup
+*.orig

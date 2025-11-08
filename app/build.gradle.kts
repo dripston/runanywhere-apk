@@ -1,8 +1,22 @@
+import java.util.Properties
+import java.io.FileInputStream
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+}
+
+// Load environment variables from .env file
+val envFile = rootProject.file(".env")
+val envProperties = Properties()
+if (envFile.exists()) {
+    envProperties.load(FileInputStream(envFile))
+}
+
+// Helper function to get environment variable with fallback
+fun getEnvVar(name: String, fallback: String = ""): String {
+    return envProperties.getProperty(name) ?: System.getenv(name) ?: fallback
 }
 
 android {
@@ -20,6 +34,18 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        // Build config fields for API keys from environment variables
+        buildConfigField("String", "SARVAM_API_KEY", "\"${getEnvVar("SARVAM_API_KEY")}\"")
+        buildConfigField("String", "SARVAM_API_URL", "\"${getEnvVar("SARVAM_API_URL")}\"")
+        buildConfigField("String", "SAMBANOVA_API_KEY", "\"${getEnvVar("SAMBANOVA_API_KEY")}\"")
+        buildConfigField("String", "SAMBANOVA_API_URL", "\"${getEnvVar("SAMBANOVA_API_URL")}\"")
+        buildConfigField("String", "SUPABASE_URL", "\"${getEnvVar("SUPABASE_URL")}\"")
+        buildConfigField(
+            "String",
+            "SUPABASE_SERVICE_ROLE_KEY",
+            "\"${getEnvVar("SUPABASE_SERVICE_ROLE_KEY")}\""
+        )
     }
 
     buildTypes {
@@ -41,6 +67,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

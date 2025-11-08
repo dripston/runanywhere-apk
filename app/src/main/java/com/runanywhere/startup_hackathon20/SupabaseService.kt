@@ -20,14 +20,17 @@ data class SOAPNoteData(
     val session_type: String = "mobile_app"
 )
 
-class SupabaseService {
-    private val supabaseUrl = "https://bmhbpfhcmfnqhuytcexq.supabase.co"
-    private val supabaseKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJtaGJwZmhjbWZucWh1eXRjZXhxIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2MjU5OTY4MSwiZXhwIjoyMDc4MTc1NjgxfQ.n9tLaE6I0qiZddMR3W1T4eIwR9XpTemQm_kWI0ogGlE"
-
+object SupabaseService {
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
         .build()
+
+    private val gson = Gson()
+
+    // TODO: Replace with BuildConfig after build
+    private val supabaseUrl = "PLACEHOLDER_SUPABASE_URL"
+    private val supabaseKey = "PLACEHOLDER_SUPABASE_KEY"
 
     fun saveSOAPNote(
         patientInfo: String,
@@ -50,7 +53,7 @@ class SupabaseService {
                     session_type = "mobile_app"
                 )
 
-                val json = Gson().toJson(soapNote)
+                val json = gson.toJson(soapNote)
 
                 val request = Request.Builder()
                     .url("$supabaseUrl/rest/v1/soap_notes")
@@ -78,19 +81,6 @@ class SupabaseService {
             } catch (e: Exception) {
                 Log.e("SupabaseService", " Exception saving SOAP note: ${e.message}", e)
                 onError(e.message ?: "Unknown error")
-            }
-        }
-    }
-
-    companion object {
-        @Volatile
-        private var INSTANCE: SupabaseService? = null
-
-        fun getInstance(): SupabaseService {
-            return INSTANCE ?: synchronized(this) {
-                val instance = SupabaseService()
-                INSTANCE = instance
-                instance
             }
         }
     }

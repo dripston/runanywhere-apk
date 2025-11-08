@@ -1,131 +1,150 @@
-# RunAnywhere SDK - Simple Chat App
+# Medical SOAP Note Generator 🩺
 
-A simple Android chat application demonstrating the RunAnywhere SDK for on-device AI inference.
+An AI-powered mobile application that automatically generates SOAP (Subjective, Objective,
+Assessment, Plan) notes from doctor-patient conversations.
 
-## What This App Does
+## Features ✨
 
-This is a minimal example showing how to:
+- 🎙️ **Audio Recording** - Record doctor-patient conversations
+- 🔄 **Speech-to-Text** - Automatic transcription via Sarvam AI API
+- 🧠 **Medical Keyword Extraction** - Extract key medical terms via Sambanova AI API
+- 📋 **SOAP Note Generation** - Generate professional SOAP notes via RunAnywhere AI
+- 💬 **Medical Q&A** - Answer medical questions with conversation context
+- 💾 **Cloud Storage** - Automatic backup to Supabase database
+- 🎨 **Professional UI** - Medical-themed interface with splash screen
 
-1. Initialize the RunAnywhere SDK
-2. Download AI models (LLMs)
-3. Load models into memory
-4. Run text generation with streaming responses
+## Setup Instructions 🚀
 
-## Features
+### 1. Environment Variables Setup
 
-- **Model Management**: Download and load AI models directly in the app
-- **Real-time Streaming**: See AI responses generate word-by-word
-- **Simple UI**: Clean Jetpack Compose interface
-- **On-Device AI**: All inference runs locally on your Android device
+1. **Copy environment template:**
+   ```bash
+   cp .env.example .env
+   ```
 
-## Quick Start
+2. **Fill in your API keys in `.env`:**
+   ```bash
+   # Sarvam API Configuration
+   SARVAM_API_KEY=your_sarvam_api_key_here
+   SARVAM_API_URL=https://api.sarvam.ai/speech-to-text
 
-### 1. Build and Run
+   # Sambanova API Configuration  
+   SAMBANOVA_API_KEY=your_sambanova_api_key_here
+   SAMBANOVA_API_URL=https://api.sambanova.ai/v1/chat/completions
 
-```bash
-./gradlew assembleDebug
-# Or open in Android Studio and click Run
+   # Supabase Configuration
+   SUPABASE_URL=your_supabase_project_url_here
+   SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key_here
+   ```
+
+### 2. API Keys Required
+
+- **Sarvam AI**: For speech-to-text transcription
+    - Get API key from: [https://sarvam.ai](https://sarvam.ai)
+
+- **Sambanova**: For medical keyword extraction
+    - Get API key from: [https://cloud.sambanova.ai](https://cloud.sambanova.ai)
+
+- **Supabase**: For cloud database storage
+    - Create project at: [https://supabase.com](https://supabase.com)
+    - Get URL and service role key from project settings
+
+### 3. Database Setup (Supabase)
+
+Run this SQL in your Supabase SQL editor:
+
+```sql
+CREATE TABLE soap_notes (
+    id SERIAL PRIMARY KEY,
+    patient_info TEXT NOT NULL,
+    soap_content TEXT NOT NULL,
+    generated_at TIMESTAMP DEFAULT NOW(),
+    keywords_used TEXT,
+    session_type VARCHAR(50) DEFAULT 'mobile_app',
+    created_at TIMESTAMP DEFAULT NOW()
+);
 ```
 
-### 2. Download a Model
+### 4. Build & Run
 
-1. Launch the app
-2. Tap "Models" in the top bar
-3. Choose a model (we recommend starting with "SmolLM2 360M Q8_0" - only 119 MB)
-4. Tap "Download" and wait for it to complete
+1. **Build the project:**
+   ```bash
+   ./gradlew build
+   ```
 
-### 3. Load the Model
+2. **Run on device/emulator:**
+   ```bash
+   ./gradlew installDebug
+   ```
 
-1. Once downloaded, tap "Load" on the model
-2. Wait for "Model loaded! Ready to chat." message
+## Building Release APK 📱
 
-### 4. Start Chatting!
+Follow the instructions in `SIMPLE_APK_BUILD_GUIDE.md` to create a signed APK for distribution.
 
-1. Type a message in the text field
-2. Tap "Send"
-3. Watch the AI response generate in real-time
-
-## Available Models
-
-The app comes pre-configured with two models:
-
-| Model | Size | Quality | Best For |
-|-------|------|---------|----------|
-| SmolLM2 360M Q8_0 | 119 MB | Basic | Testing, quick responses |
-| Qwen 2.5 0.5B Instruct Q6_K | 374 MB | Better | General conversations |
-
-## Technical Details
-
-### SDK Components Used
-
-- **RunAnywhere Core SDK**: Component architecture and model management
-- **LlamaCpp Module**: Optimized llama.cpp inference engine with 7 ARM64 variants
-- **Kotlin Coroutines**: For async operations and streaming
-
-### Architecture
+## Architecture 🏗️
 
 ```
-MyApplication (initialization)
-    ↓
-ChatViewModel (state management)
-    ↓
-ChatScreen (UI layer)
+Audio Input → Sarvam API → Medical Keywords → Sambanova API → SOAP Note → RunAnywhere AI → Supabase Storage
 ```
 
-### Key Files
+1. **Audio Recording**: Capture doctor-patient conversations
+2. **Transcription**: Convert audio to text using Sarvam AI
+3. **Keyword Extraction**: Extract medical terms using Sambanova AI
+4. **SOAP Generation**: Generate structured notes using RunAnywhere AI
+5. **Cloud Storage**: Save notes to Supabase for backup and analytics
 
-- `MyApplication.kt` - SDK initialization and model registration
-- `ChatViewModel.kt` - Business logic and state management
-- `MainActivity.kt` - UI components and composables
+## Security 🔒
 
-## Requirements
+- ✅ **API Keys**: Stored in environment variables, not in code
+- ✅ **Gitignore**: Sensitive files excluded from version control
+- ✅ **BuildConfig**: API keys compiled into app securely
+- ✅ **No Hardcoding**: All sensitive data externalized
 
-- Android 7.0 (API 24) or higher
-- ~200 MB free storage (for smallest model)
-- Internet connection (for downloading models)
+## Tech Stack 💻
 
-## Troubleshooting
+- **Kotlin** - Main programming language
+- **Jetpack Compose** - Modern Android UI
+- **RunAnywhere SDK** - Local AI model execution
+- **OkHttp** - HTTP client for API calls
+- **Gson** - JSON parsing
+- **Coroutines** - Asynchronous programming
 
-### Models not showing up
+## File Structure 📁
 
-- Wait a few seconds for SDK initialization
-- Tap "Refresh" in the Models section
-- Check logcat for initialization errors
+```
+app/
+├── src/main/java/com/runanywhere/startup_hackathon20/
+│   ├── MainActivity.kt          # Main app logic & UI
+│   ├── ChatViewModel.kt         # State management
+│   ├── SupabaseService.kt       # Database operations
+│   └── SplashActivity.kt        # Splash screen
+├── src/main/res/
+│   ├── drawable/medical_logo.xml # App logo
+│   └── values/colors.xml        # Theme colors
+├── build.gradle.kts             # Build configuration
+├── .env                         # Environment variables (SECRET)
+├── .env.example                 # Environment template
+└── .gitignore                  # Git exclusions
+```
 
-### Download fails
+## Contributing 🤝
 
-- Check internet connection
-- Ensure sufficient storage space
-- Verify INTERNET permission in AndroidManifest.xml
+1. Fork the repository
+2. Create your feature branch (`git checkout -b feature/AmazingFeature`)
+3. Copy `.env.example` to `.env` and add your API keys
+4. Make your changes
+5. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
+6. Push to the branch (`git push origin feature/AmazingFeature`)
+7. Open a Pull Request
 
-### App crashes during generation
+## License 📄
 
-- Try the smaller model (SmolLM2 360M)
-- Close other apps to free memory
-- Check that `largeHeap="true"` is set in AndroidManifest.xml
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
-### Generation is slow
+## Support 💬
 
-- This is normal for on-device inference
-- Smaller models run faster
-- Performance depends on device CPU
+For support, email [your-email@domain.com] or join our Slack channel.
 
-## Next Steps
+---
 
-Want to customize this app? Try:
-
-1. **Add more models** - Edit `MyApplication.kt` → `registerModels()`
-2. **Customize UI** - Edit `MainActivity.kt` compose functions
-3. **Add system prompts** - Modify message format in `ChatViewModel.kt`
-4. **Persist chat history** - Add Room database or DataStore
-5. **Add model parameters** - Explore temperature, top-k, top-p settings
-
-## Resources
-
-- [Full Quick Start Guide](app/src/main/java/com/runanywhere/startup_hackathon20/QUICK_START_ANDROID.md)
-- [RunAnywhere SDK Repository](https://github.com/RunanywhereAI/runanywhere-sdks)
-- [SDK Documentation](https://github.com/RunanywhereAI/runanywhere-sdks/blob/main/CLAUDE.md)
-
-## License
-
-This example app follows the license of the RunAnywhere SDK.
+**Made with ❤️ for healthcare professionals**
